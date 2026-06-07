@@ -15,8 +15,8 @@ export default function LoginPage() {
     setBusy(true); setErr(null);
     try {
       await login(email, password);
-      // brief refetch settle, then route by role
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me`, { headers: { 'Content-Type': 'application/json' } }).catch(() => null);
+      const { authHeaders } = await import('@/lib/auth-context');
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me`, { headers: await authHeaders() }).catch(() => null);
       router.push(res && res.ok ? landingPath(await res.json()) : '/');
     } catch (e) { setErr('Login failed. Check your credentials.'); }
     finally { setBusy(false); }

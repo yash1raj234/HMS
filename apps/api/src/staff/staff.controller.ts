@@ -1,22 +1,22 @@
 import { Controller, Get, Post, Body, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { StaffService } from './staff.service';
-import { RolesGuard, Roles } from '../auth/roles.guard';
+import { PermissionsGuard, RequirePermission } from '../common/permissions.guard';
 import { UserRole } from '@prisma/client';
 
 @Controller('staff')
-@UseGuards(RolesGuard)
+@UseGuards(PermissionsGuard)
 export class StaffController {
   constructor(private readonly staffService: StaffService) {}
 
   @Get()
-  @Roles(UserRole.HOSPITAL_ADMIN)
+  @RequirePermission('staff.manage')
   getStaff(@Req() req: Request) {
     return this.staffService.getStaff(req.ctx!.tenantId);
   }
 
   @Post()
-  @Roles(UserRole.HOSPITAL_ADMIN)
+  @RequirePermission('staff.manage')
   inviteStaff(
     @Req() req: Request,
     @Body() body: { email: string; fullName: string; password: string; roles: UserRole[] }

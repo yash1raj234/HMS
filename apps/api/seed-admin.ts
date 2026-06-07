@@ -8,7 +8,7 @@ const prisma = new PrismaClient();
 
 async function main() {
   const email = 'admin@hms.com';
-  const password = 'Password123!';
+  const password = 'Admin@123!';
   const fullName = 'Super Admin';
 
   console.log(`Setting up platform admin: ${email}...`);
