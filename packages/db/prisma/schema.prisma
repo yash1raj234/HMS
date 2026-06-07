@@ -35,14 +35,26 @@ model Tenant {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  subscription   Subscription?
-  facilities     Facility[]
-  memberships    TenantUser[]
-  patients       Patient[]
-  encounters     Encounter[]
-  auditLogs      AuditLog[]
-  ServiceCatalog ServiceCatalog[]
-  Bill           Bill[]
+  subscription         Subscription?
+  facilities           Facility[]
+  memberships          TenantUser[]
+  patients             Patient[]
+  encounters           Encounter[]
+  auditLogs            AuditLog[]
+  ServiceCatalog       ServiceCatalog[]
+  Bill                 Bill[]
+  Ward                 Ward[]
+  Bed                  Bed[]
+  Admission            Admission[]
+  LabTestCatalog       LabTestCatalog[]
+  LabOrder             LabOrder[]
+  LabResult            LabResult[]
+  InventoryItem        InventoryItem[]
+  InventoryBatch       InventoryBatch[]
+  InventoryTransaction InventoryTransaction[]
+  InsuranceProvider    InsuranceProvider[]
+  PatientInsurance     PatientInsurance[]
+  InsuranceClaim       InsuranceClaim[]
 
   @@map("tenant")
 }
@@ -211,6 +223,7 @@ model Provider {
   department Department?      @relation(fields: [departmentId], references: [id])
   encounters Encounter[]
   schedules  DoctorSchedule[]
+  LabOrder   LabOrder[]
 
   @@map("provider")
 }
@@ -228,11 +241,14 @@ model Patient {
   deletedAt DateTime? // SOFT DELETE ONLY — never hard-delete clinical/financial records
   createdAt DateTime  @default(now())
 
-  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  identifiers PatientIdentifier[]
-  consents    Consent[]
-  encounters  Encounter[]
-  Bill        Bill[]
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  identifiers      PatientIdentifier[]
+  consents         Consent[]
+  encounters       Encounter[]
+  Bill             Bill[]
+  Admission        Admission[]
+  LabOrder         LabOrder[]
+  PatientInsurance PatientInsurance[]
 
   @@unique([tenantId, mrn])
   @@map("patient")
@@ -292,6 +308,8 @@ model Encounter {
   diagnoses     Diagnosis[]
   prescriptions Prescription[]
   Bill          Bill[]
+  Admission     Admission[]
+  LabOrder      LabOrder[]
 
   @@map("encounter")
 }
@@ -443,11 +461,12 @@ model Bill {
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  encounter Encounter? @relation(fields: [encounterId], references: [id])
-  items     BillItem[]
-  payments  Payment[]
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patient        Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounter      Encounter?       @relation(fields: [encounterId], references: [id])
+  items          BillItem[]
+  payments       Payment[]
+  InsuranceClaim InsuranceClaim[]
 
   @@unique([tenantId, billNumber])
   @@map("bill")
@@ -511,4 +530,210 @@ model AuditLog {
 
   @@index([tenantId, createdAt])
   @@map("audit_log")
+}
+
+// ────────────────────────────── IPD & WARD MANAGEMENT ──────────────────────────────
+
+model Ward {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  type      String // ICU | GENERAL | PRIVATE
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  beds   Bed[]
+
+  @@map("ward")
+}
+
+model Bed {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  wardId    String @db.Uuid
+  bedNumber String
+  status    String @default("AVAILABLE") // AVAILABLE | OCCUPIED | MAINTENANCE
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ward       Ward        @relation(fields: [wardId], references: [id], onDelete: Cascade)
+  admissions Admission[]
+
+  @@unique([wardId, bedNumber])
+  @@map("bed")
+}
+
+model Admission {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  patientId    String    @db.Uuid
+  encounterId  String    @db.Uuid // Must be IPD encounter
+  bedId        String    @db.Uuid
+  admittedAt   DateTime  @default(now())
+  dischargedAt DateTime?
+  status       String    @default("ADMITTED") // ADMITTED | DISCHARGED | TRANSFERRED
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patient   Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounter Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  bed       Bed       @relation(fields: [bedId], references: [id])
+
+  @@map("admission")
+}
+
+// ────────────────────────────── LAB & DIAGNOSTICS ──────────────────────────────
+
+model LabTestCatalog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  code      String
+  name      String
+  price     Int // Minor units
+  createdAt DateTime @default(now())
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders LabOrder[]
+
+  @@unique([tenantId, code])
+  @@map("lab_test_catalog")
+}
+
+model LabOrder {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  patientId   String   @db.Uuid
+  encounterId String?  @db.Uuid
+  providerId  String?  @db.Uuid
+  testId      String   @db.Uuid
+  status      String   @default("ORDERED") // ORDERED | SAMPLE_COLLECTED | PROCESSING | COMPLETED
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patient   Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounter Encounter?     @relation(fields: [encounterId], references: [id])
+  provider  Provider?      @relation(fields: [providerId], references: [id])
+  test      LabTestCatalog @relation(fields: [testId], references: [id])
+  results   LabResult[]
+
+  @@map("lab_order")
+}
+
+model LabResult {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  labOrderId String   @db.Uuid
+  testName   String
+  value      String
+  unit       String?
+  refRange   String?
+  notes      String?
+  recordedAt DateTime @default(now())
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  labOrder LabOrder @relation(fields: [labOrderId], references: [id], onDelete: Cascade)
+
+  @@map("lab_result")
+}
+
+// ────────────────────────────── INVENTORY MANAGEMENT ──────────────────────────────
+
+model InventoryItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  type      String // DRUG | CONSUMABLE | EQUIPMENT
+  unit      String // mg, ml, tablet, box
+  createdAt DateTime @default(now())
+
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  batches      InventoryBatch[]
+  transactions InventoryTransaction[]
+
+  @@map("inventory_item")
+}
+
+model InventoryBatch {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  itemId      String   @db.Uuid
+  batchNumber String
+  expiryDate  DateTime @db.Date
+  quantity    Int
+  unitPrice   Int // Minor units
+  createdAt   DateTime @default(now())
+
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  item         InventoryItem          @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  transactions InventoryTransaction[]
+
+  @@unique([tenantId, itemId, batchNumber])
+  @@map("inventory_batch")
+}
+
+model InventoryTransaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  itemId    String   @db.Uuid
+  batchId   String?  @db.Uuid
+  type      String // IN | OUT | ADJUSTMENT
+  quantity  Int
+  reason    String?
+  timestamp DateTime @default(now())
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  item   InventoryItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  batch  InventoryBatch? @relation(fields: [batchId], references: [id])
+
+  @@map("inventory_transaction")
+}
+
+// ────────────────────────────── INSURANCE & TPA ──────────────────────────────
+
+model InsuranceProvider {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  contact   String?
+  createdAt DateTime @default(now())
+
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patientPolicies PatientInsurance[]
+  claims          InsuranceClaim[]
+
+  @@map("insurance_provider")
+}
+
+model PatientInsurance {
+  id              String  @id @default(uuid()) @db.Uuid
+  tenantId        String  @db.Uuid
+  patientId       String  @db.Uuid
+  providerId      String  @db.Uuid
+  policyNumber    String
+  coverageDetails String?
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patient  Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  provider InsuranceProvider @relation(fields: [providerId], references: [id])
+
+  @@unique([tenantId, patientId, providerId])
+  @@map("patient_insurance")
+}
+
+model InsuranceClaim {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  billId         String   @db.Uuid
+  providerId     String   @db.Uuid
+  claimAmount    Int // Minor units
+  approvedAmount Int? // Minor units
+  status         String   @default("PENDING") // PENDING | APPROVED | REJECTED | PAID
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bill     Bill              @relation(fields: [billId], references: [id])
+  provider InsuranceProvider @relation(fields: [providerId], references: [id])
+
+  @@map("insurance_claim")
 }

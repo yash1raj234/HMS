@@ -26,6 +26,9 @@ export function HeaderBar() {
     navLinks.push({ href: '/doctor', label: 'Doctor' });
     navLinks.push({ href: '/reception', label: 'Reception' });
     navLinks.push({ href: '/pharmacy', label: 'Pharmacy' });
+    navLinks.push({ href: '/inventory', label: 'Inventory' });
+    navLinks.push({ href: '/lab', label: 'Lab' });
+    navLinks.push({ href: '/ipd', label: 'IPD' });
     navLinks.push({ href: '/admin', label: 'Admin' });
     navLinks.push({ href: '/billing', label: 'Billing' });
   } else if (roles.includes('HOSPITAL_ADMIN')) {
@@ -35,6 +38,9 @@ export function HeaderBar() {
     navLinks.push({ href: '/doctor', label: 'Doctor' });
     navLinks.push({ href: '/reception', label: 'Reception' });
     navLinks.push({ href: '/pharmacy', label: 'Pharmacy' });
+    navLinks.push({ href: '/inventory', label: 'Inventory' });
+    navLinks.push({ href: '/lab', label: 'Lab' });
+    navLinks.push({ href: '/ipd', label: 'IPD' });
     navLinks.push({ href: '/billing', label: 'Billing' });
   } else if (roles.includes('DOCTOR')) {
     navLinks.push({ href: '/doctor', label: 'Dashboard' });

@@ -21,9 +21,12 @@ import { ScheduleService } from './schedule/schedule.service';
 import { PharmacyController } from './pharmacy/pharmacy.controller';
 import { PharmacyService } from './pharmacy/pharmacy.service';
 import { BillingModule } from './billing/billing.module';
-
+import { IpdModule } from './ipd/ipd.module';
+import { LabModule } from './lab/lab.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { InsuranceModule } from './insurance/insurance.module';
 @Module({
-  imports: [BillingModule],
+  imports: [BillingModule, IpdModule, LabModule, InventoryModule, InsuranceModule],
   controllers: [
     HealthController,
     AuthController,
