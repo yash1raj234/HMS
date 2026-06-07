@@ -42,9 +42,14 @@ function BillingDashboardInner() {
           <h1 className="font-display text-2xl text-ink">Billing & Payments</h1>
           <p className="text-ink/60 mt-1">Manage invoices, collect payments, and track revenue</p>
         </div>
-        <Link href="/billing/new" className="px-4 py-2 bg-primary text-white rounded-md font-medium text-sm hover:bg-primary-dark transition-colors shadow-sm">
-          Create New Bill
-        </Link>
+        <div className="flex gap-2">
+          <Link href="/billing/claims" className="px-4 py-2 bg-surface border border-line text-ink rounded-md font-medium text-sm hover:bg-paper transition-colors shadow-sm">
+            Manage Claims
+          </Link>
+          <Link href="/billing/new" className="px-4 py-2 bg-primary text-white rounded-md font-medium text-sm hover:bg-primary-dark transition-colors shadow-sm">
+            Create New Bill
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">

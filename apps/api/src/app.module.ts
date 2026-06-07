@@ -25,8 +25,10 @@ import { IpdModule } from './ipd/ipd.module';
 import { LabModule } from './lab/lab.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { InsuranceModule } from './insurance/insurance.module';
+import { StaffModule } from './staff/staff.module';
+
 @Module({
-  imports: [BillingModule, IpdModule, LabModule, InventoryModule, InsuranceModule],
+  imports: [BillingModule, IpdModule, LabModule, InventoryModule, InsuranceModule, StaffModule],
   controllers: [
     HealthController,
     AuthController,

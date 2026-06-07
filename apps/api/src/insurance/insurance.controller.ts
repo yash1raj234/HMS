@@ -35,6 +35,13 @@ export class InsuranceController {
     return this.insSvc.getPatientPolicies(req.ctx.db, id);
   }
 
+  @Get('claims')
+  @RequirePermission('billing.read')
+  async getClaims(@Req() req: Request) {
+    if (!req.ctx?.tenantId) throw new BadRequestException('No tenant context');
+    return this.insSvc.getClaims(req.ctx.db);
+  }
+
   @Post('claims')
   @RequirePermission('billing.write')
   async createClaim(@Req() req: Request, @Body() data: { billId: string; providerId: string; claimAmount: number; notes?: string }) {

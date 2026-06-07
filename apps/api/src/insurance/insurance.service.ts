@@ -23,6 +23,13 @@ export class InsuranceService {
     });
   }
 
+  async getClaims(db: Db) {
+    return db.insuranceClaim.findMany({
+      include: { bill: true, provider: true },
+      orderBy: { createdAt: 'desc' }
+    });
+  }
+
   async createClaim(db: Db, data: { billId: string; providerId: string; claimAmount: number; notes?: string }) {
     return db.$transaction(async (tx: Db) => {
       const bill = await tx.bill.findUnique({ where: { id: data.billId } });

@@ -30,9 +30,11 @@ export function HeaderBar() {
     navLinks.push({ href: '/lab', label: 'Lab' });
     navLinks.push({ href: '/ipd', label: 'IPD' });
     navLinks.push({ href: '/admin', label: 'Admin' });
+    navLinks.push({ href: '/admin/staff', label: 'Staff' });
     navLinks.push({ href: '/billing', label: 'Billing' });
   } else if (roles.includes('HOSPITAL_ADMIN')) {
     navLinks.push({ href: '/admin', label: 'Dashboard' });
+    navLinks.push({ href: '/admin/staff', label: 'Staff' });
     navLinks.push({ href: '/patients', label: 'Patients' });
     navLinks.push({ href: '/opd', label: 'OPD' });
     navLinks.push({ href: '/doctor', label: 'Doctor' });
