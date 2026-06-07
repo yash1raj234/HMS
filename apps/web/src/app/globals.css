@@ -1,0 +1,6 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { background: var(--paper, #f7f9f8); color: #10241f; }
+:root { --paper: #f7f9f8; }

@@ -1,0 +1,244 @@
+# HMS API — dev requests (Phase 2B: consultation + prescriptions + schedules)
+# Requires VS Code REST Client extension (humao.rest-client)
+
+@base = http://localhost:3000
+@platformHeader = X-Dev-Platform: 1
+@devUser = X-Dev-User: 00000000-0000-0000-0000-0000000000de
+@tenantId = X-Tenant-Id: 35641fa3-f42b-4b15-9c24-01e4e10844e5
+
+### Health
+GET {{base}}/health
+
+### ── Platform routes ──────────────────────────────────
+
+### List tenants
+GET {{base}}/platform/tenants
+{{platformHeader}}
+
+### Create tenant
+POST {{base}}/platform/tenants
+{{platformHeader}}
+Content-Type: application/json
+
+{
+  "name": "Test Hospital",
+  "slug": "test-hosp",
+  "planCode": "STARTER"
+}
+
+### Suspend tenant
+POST {{base}}/platform/tenants/35641fa3-f42b-4b15-9c24-01e4e10844e5/suspend
+{{platformHeader}}
+
+### Activate tenant
+POST {{base}}/platform/tenants/35641fa3-f42b-4b15-9c24-01e4e10844e5/activate
+{{platformHeader}}
+
+### Enable module for tenant
+POST {{base}}/platform/tenants/35641fa3-f42b-4b15-9c24-01e4e10844e5/modules
+{{platformHeader}}
+Content-Type: application/json
+
+{
+  "module": "BILLING"
+}
+
+### ── Auth ────────────────────────────────────────────
+
+### Who am I
+GET {{base}}/auth/me
+{{devUser}}
+{{tenantId}}
+
+### ── Patients ─────────────────────────────────────────
+
+### List patients
+GET {{base}}/patients
+{{devUser}}
+{{tenantId}}
+
+### Create patient
+POST {{base}}/patients
+{{devUser}}
+{{tenantId}}
+Content-Type: application/json
+
+{
+  "fullName": "Jane Doe",
+  "sex": "F",
+  "phone": "+910000000099",
+  "dob": "1990-05-15"
+}
+
+### ── Encounters ───────────────────────────────────────
+
+### List encounters
+GET {{base}}/encounters
+{{devUser}}
+{{tenantId}}
+
+### OPD queue
+GET {{base}}/encounters/queue
+{{devUser}}
+{{tenantId}}
+
+### Create encounter (walk-in)
+POST {{base}}/encounters
+{{devUser}}
+{{tenantId}}
+Content-Type: application/json
+
+{
+  "patientId": "PATIENT_ID",
+  "chiefComplaint": "Fever and cough"
+}
+
+### Check in encounter
+POST {{base}}/encounters/ENCOUNTER_ID/checkin
+{{devUser}}
+{{tenantId}}
+
+### Cancel encounter
+POST {{base}}/encounters/ENCOUNTER_ID/cancel
+{{devUser}}
+{{tenantId}}
+
+### ── Consultation (Phase 2B) ─────────────────────────
+
+### Doctor's queue (encounters for today)
+GET {{base}}/encounters/doctor-queue?providerId=PROVIDER_ID
+{{devUser}}
+{{tenantId}}
+
+### Doctor's completed today
+GET {{base}}/encounters/doctor-completed?providerId=PROVIDER_ID
+{{devUser}}
+{{tenantId}}
+
+### Get encounter detail (with vitals, diagnoses, prescriptions)
+GET {{base}}/encounters/ENCOUNTER_ID/detail
+{{devUser}}
+{{tenantId}}
+
+### Start consultation (WAITING → IN_PROGRESS)
+POST {{base}}/encounters/ENCOUNTER_ID/start
+{{devUser}}
+{{tenantId}}
+
+### Record vitals
+POST {{base}}/encounters/ENCOUNTER_ID/vitals
+{{devUser}}
+{{tenantId}}
+Content-Type: application/json
+
+{
+  "systolicBp": 120,
+  "diastolicBp": 80,
+  "pulse": 72,
+  "temperature": 37.2,
+  "spo2": 98,
+  "weightKg": 68.5,
+  "heightCm": 170,
+  "notes": "Mild dehydration"
+}
+
+### Add diagnosis
+POST {{base}}/encounters/ENCOUNTER_ID/diagnosis
+{{devUser}}
+{{tenantId}}
+Content-Type: application/json
+
+{
+  "icdCode": "J06.9",
+  "description": "Acute upper respiratory infection",
+  "type": "PRIMARY",
+  "notes": "Viral etiology likely"
+}
+
+### Complete consultation (IN_PROGRESS → COMPLETED)
+POST {{base}}/encounters/ENCOUNTER_ID/complete
+{{devUser}}
+{{tenantId}}
+
+### ── Prescriptions (Phase 2B) ────────────────────────
+
+### Create prescription with items
+POST {{base}}/encounters/ENCOUNTER_ID/prescriptions
+{{devUser}}
+{{tenantId}}
+Content-Type: application/json
+
+{
+  "notes": "Take after food. Review in 7 days.",
+  "items": [
+    {
+      "drugName": "Paracetamol 500mg",
+      "dosage": "1 tablet",
+      "frequency": "TDS",
+      "duration": "5 days",
+      "route": "ORAL",
+      "instructions": "Take after food"
+    },
+    {
+      "drugName": "Cetirizine 10mg",
+      "dosage": "1 tablet",
+      "frequency": "OD",
+      "duration": "5 days",
+      "route": "ORAL",
+      "instructions": "Take at bedtime"
+    },
+    {
+      "drugName": "Amoxicillin 500mg",
+      "dosage": "1 capsule",
+      "frequency": "BD",
+      "duration": "7 days",
+      "route": "ORAL"
+    }
+  ]
+}
+
+### List prescriptions for encounter
+GET {{base}}/encounters/ENCOUNTER_ID/prescriptions
+{{devUser}}
+{{tenantId}}
+
+### Get single prescription
+GET {{base}}/prescriptions/PRESCRIPTION_ID
+{{devUser}}
+{{tenantId}}
+
+### Finalize prescription
+POST {{base}}/prescriptions/PRESCRIPTION_ID/finalize
+{{devUser}}
+{{tenantId}}
+
+### ── Schedules (Phase 2B) ────────────────────────────
+
+### List all doctors with schedules
+GET {{base}}/schedules/providers
+{{devUser}}
+{{tenantId}}
+
+### Get a doctor's weekly schedule
+GET {{base}}/schedules/PROVIDER_ID
+{{devUser}}
+{{tenantId}}
+
+### Get available slots for a date
+GET {{base}}/schedules/PROVIDER_ID/slots?date=2024-12-15
+{{devUser}}
+{{tenantId}}
+
+### Set schedule for a day
+POST {{base}}/schedules/PROVIDER_ID
+{{devUser}}
+{{tenantId}}
+Content-Type: application/json
+
+{
+  "dayOfWeek": 6,
+  "startTime": "10:00",
+  "endTime": "14:00",
+  "slotMins": 20,
+  "maxPatients": 20
+}

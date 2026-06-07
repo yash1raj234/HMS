@@ -1,0 +1,514 @@
+// HMS SaaS — core schema (MVP slice 1: tenancy + identity/RBAC + patient/encounter spine)
+// Every tenant-scoped table carries tenantId and is protected by Postgres RLS (see sql/rls.sql).
+// RLS is the hard isolation guarantee; application filtering is defence-in-depth, not the boundary.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ────────────────────────────── PLATFORM / TENANCY ──────────────────────────────
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+}
+
+enum TenancyTier {
+  POOL // shared schema + RLS (Starter/Growth/Professional)
+  SILO // dedicated database (Enterprise) — resolved at connection layer, same schema
+}
+
+model Tenant {
+  id        String       @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String       @unique
+  status    TenantStatus @default(PENDING)
+  tier      TenancyTier  @default(POOL)
+  // Branding / settings kept as JSON until they earn their own tables.
+  branding  Json?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  subscription   Subscription?
+  facilities     Facility[]
+  memberships    TenantUser[]
+  patients       Patient[]
+  encounters     Encounter[]
+  auditLogs      AuditLog[]
+  ServiceCatalog ServiceCatalog[]
+  Bill           Bill[]
+
+  @@map("tenant")
+}
+
+model Plan {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique // STARTER | GROWTH | PROFESSIONAL | ENTERPRISE
+  name      String
+  priceInr  Int // minor units (paise) — store money as integers, never floats
+  priceUsd  Int
+  interval  String // MONTH | YEAR
+  userLimit Int?
+  // Module codes this plan unlocks, e.g. ["PATIENT","OPD","BILLING"]
+  modules   String[]
+
+  subscriptions Subscription[]
+
+  @@map("plan")
+}
+
+model Subscription {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @unique @db.Uuid
+  planId           String   @db.Uuid
+  status           String // ACTIVE | PAST_DUE | CANCELED | TRIALING
+  // Razorpay (India) or Stripe (intl) subscription id — SaaS billing, NOT patient billing.
+  providerSubId    String?
+  currentPeriodEnd DateTime
+  createdAt        DateTime @default(now())
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan         Plan                @relation(fields: [planId], references: [id])
+  entitlements ModuleEntitlement[]
+
+  @@map("subscription")
+}
+
+model ModuleEntitlement {
+  id             String  @id @default(uuid()) @db.Uuid
+  tenantId       String  @db.Uuid // denormalised so RLS can scope it directly (see sql/rls.sql)
+  subscriptionId String  @db.Uuid
+  moduleCode     String // PATIENT | OPD | PHARMACY | LAB | ...
+  enabled        Boolean @default(true)
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, moduleCode])
+  @@map("module_entitlement")
+}
+
+// ────────────────────────────── IDENTITY / RBAC ──────────────────────────────
+// User is global (one human, one Firebase account). Tenancy + roles are per-membership.
+
+model User {
+  id          String   @id @default(uuid()) @db.Uuid
+  firebaseUid String   @unique // Firebase Auth handles authn only; RBAC lives here
+  email       String   @unique
+  fullName    String
+  isPlatform  Boolean  @default(false) // Super Admin — operates ABOVE tenants
+  createdAt   DateTime @default(now())
+
+  memberships TenantUser[]
+  provider    Provider?
+  Payment     Payment[]
+
+  @@map("user")
+}
+
+model TenantUser {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String   @db.Uuid
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles  UserRole[]
+
+  @@unique([tenantId, userId])
+  @@map("tenant_user")
+}
+
+model Role {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String? @db.Uuid // null = platform-defined template role
+  code     String // HOSPITAL_ADMIN | DOCTOR | NURSE | RECEPTION | ...
+  name     String
+
+  permissions RolePermission[]
+  userRoles   UserRole[]
+
+  @@unique([tenantId, code])
+  @@map("role")
+}
+
+model Permission {
+  id  String @id @default(uuid()) @db.Uuid
+  key String @unique // module.action e.g. "patient.read", "prescription.write"
+
+  roles RolePermission[]
+
+  @@map("permission")
+}
+
+model RolePermission {
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permission")
+}
+
+model UserRole {
+  id           String  @id @default(uuid()) @db.Uuid
+  tenantUserId String  @db.Uuid
+  roleId       String  @db.Uuid
+  // Optional scope: limit a role to one department (e.g. nurse on Ward A).
+  departmentId String? @db.Uuid
+
+  tenantUser TenantUser @relation(fields: [tenantUserId], references: [id], onDelete: Cascade)
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantUserId, roleId, departmentId])
+  @@map("user_role")
+}
+
+// ────────────────────────────── ORG STRUCTURE ──────────────────────────────
+
+model Facility {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  createdAt DateTime @default(now())
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  departments Department[]
+
+  @@map("facility")
+}
+
+model Department {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  facilityId String @db.Uuid
+  name       String
+
+  facility  Facility   @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  providers Provider[]
+
+  @@map("department")
+}
+
+model Provider {
+  id           String  @id @default(uuid()) @db.Uuid
+  tenantId     String  @db.Uuid
+  userId       String  @unique @db.Uuid
+  departmentId String? @db.Uuid
+  type         String // DOCTOR | NURSE | RADIOLOGIST | ...
+  regNumber    String? // medical council registration
+
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department?      @relation(fields: [departmentId], references: [id])
+  encounters Encounter[]
+  schedules  DoctorSchedule[]
+
+  @@map("provider")
+}
+
+// ────────────────────────────── PATIENT SPINE ──────────────────────────────
+
+model Patient {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  mrn       String // medical record number, unique within tenant
+  fullName  String
+  dob       DateTime? @db.Date
+  sex       String? // coded
+  phone     String?
+  deletedAt DateTime? // SOFT DELETE ONLY — never hard-delete clinical/financial records
+  createdAt DateTime  @default(now())
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  identifiers PatientIdentifier[]
+  consents    Consent[]
+  encounters  Encounter[]
+  Bill        Bill[]
+
+  @@unique([tenantId, mrn])
+  @@map("patient")
+}
+
+model PatientIdentifier {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  patientId String @db.Uuid
+  system    String // ABHA | PMJAY | GOVT_SCHEME | AADHAAR_REF | ...
+  value     String
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, system, value])
+  @@map("patient_identifier")
+}
+
+model Consent {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  patientId String    @db.Uuid
+  purpose   String // TREATMENT | BILLING | COMMS_WHATSAPP | ABDM_SHARE | ...
+  grantedAt DateTime  @default(now())
+  revokedAt DateTime? // DPDP: data principal can withdraw
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@map("consent")
+}
+
+enum EncounterType {
+  OPD
+  IPD
+  EMERGENCY
+  TELEHEALTH
+}
+
+model Encounter {
+  id             String        @id @default(uuid()) @db.Uuid
+  tenantId       String        @db.Uuid
+  patientId      String        @db.Uuid
+  providerId     String?       @db.Uuid
+  type           EncounterType // unifies OPD + IPD — one clinical object, not two trees
+  status         String // SCHEDULED | WAITING | IN_PROGRESS | COMPLETED | CANCELLED
+  startedAt      DateTime      @default(now())
+  endedAt        DateTime?
+  scheduledAt    DateTime? // for booked appointments (null for walk-ins)
+  chiefComplaint String? // reason for visit
+  tokenNumber    Int? // OPD queue token, assigned at check-in
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patient  Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  provider Provider? @relation(fields: [providerId], references: [id])
+
+  vitals        Vitals[]
+  diagnoses     Diagnosis[]
+  prescriptions Prescription[]
+  Bill          Bill[]
+
+  @@map("encounter")
+}
+
+// ────────────────────────────── CLINICAL: VITALS ──────────────────────────────
+
+model Vitals {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  encounterId     String   @db.Uuid
+  // All optional — nurse/doctor records what's available at the moment.
+  systolicBp      Int? // mmHg
+  diastolicBp     Int? // mmHg
+  pulse           Int? // bpm
+  temperature     Float? // °C (Celsius)
+  spo2            Int? // percentage
+  weightKg        Float?
+  heightCm        Float?
+  respiratoryRate Int? // breaths/min
+  notes           String?
+  recordedAt      DateTime @default(now())
+
+  encounter Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+
+  @@map("vitals")
+}
+
+// ────────────────────────────── CLINICAL: DIAGNOSIS ──────────────────────────────
+
+model Diagnosis {
+  id          String  @id @default(uuid()) @db.Uuid
+  tenantId    String  @db.Uuid
+  encounterId String  @db.Uuid
+  icdCode     String? // ICD-10 code (e.g. J06.9 = acute upper respiratory infection)
+  description String // free-text diagnosis name
+  type        String  @default("PRIMARY") // PRIMARY | SECONDARY | DIFFERENTIAL
+  notes       String?
+
+  encounter Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+
+  @@map("diagnosis")
+}
+
+// ────────────────────────────── CLINICAL: PRESCRIPTIONS ──────────────────────────────
+
+enum PrescriptionStatus {
+  DRAFT
+  FINALIZED
+  DISPENSED
+}
+
+model Prescription {
+  id          String             @id @default(uuid()) @db.Uuid
+  tenantId    String             @db.Uuid
+  encounterId String             @db.Uuid
+  providerId  String             @db.Uuid // prescribing doctor
+  status      PrescriptionStatus @default(DRAFT)
+  notes       String? // general instructions ("take after food", "review in 7 days")
+  createdAt   DateTime           @default(now())
+
+  encounter Encounter          @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  items     PrescriptionItem[]
+
+  @@map("prescription")
+}
+
+model PrescriptionItem {
+  id             String  @id @default(uuid()) @db.Uuid
+  tenantId       String  @db.Uuid
+  prescriptionId String  @db.Uuid
+  drugName       String // e.g. "Paracetamol 500mg"
+  dosage         String // e.g. "1 tablet"
+  frequency      String // e.g. "TDS" (ter die sumendus = 3x/day), "BD", "OD"
+  duration       String // e.g. "5 days", "2 weeks"
+  route          String? // ORAL | IV | IM | TOPICAL | ...
+  instructions   String? // "Take after food"
+  quantity       Int? // total units to dispense
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@map("prescription_item")
+}
+
+// ────────────────────────────── CLINICAL: DOCTOR SCHEDULES ──────────────────────────────
+
+model DoctorSchedule {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  providerId  String @db.Uuid
+  dayOfWeek   Int // 0=Sun ... 6=Sat (ISO weekday)
+  startTime   String // "09:00" (HH:mm, 24hr)
+  endTime     String // "17:00"
+  slotMins    Int    @default(15) // appointment slot duration in minutes
+  maxPatients Int? // optional cap per slot/day
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, dayOfWeek])
+  @@map("doctor_schedule")
+}
+
+// ────────────────────────────── BILLING & PAYMENTS ──────────────────────────────
+
+enum ItemType {
+  CONSULTATION
+  PROCEDURE
+  LAB_TEST
+  PHARMACY
+  ROOM_CHARGE
+  OTHER
+}
+
+model ServiceCatalog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  code      String // e.g. "CONSULT-GEN"
+  name      String // e.g. "General Consultation"
+  type      ItemType
+  price     Int // Minor units (e.g. ₹500.00 = 50000)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  billItems BillItem[]
+
+  @@unique([tenantId, code])
+  @@map("service_catalog")
+}
+
+enum BillStatus {
+  DRAFT
+  UNPAID
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+model Bill {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @db.Uuid
+  patientId   String     @db.Uuid
+  encounterId String?    @db.Uuid // Optional: bill might be independent of a specific clinical encounter
+  billNumber  Int        @default(autoincrement()) // For user-friendly invoice numbers
+  totalAmount Int        @default(0) // Minor units
+  discount    Int        @default(0) // Minor units
+  netAmount   Int        @default(0) // totalAmount - discount
+  status      BillStatus @default(UNPAID)
+  notes       String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounter Encounter? @relation(fields: [encounterId], references: [id])
+  items     BillItem[]
+  payments  Payment[]
+
+  @@unique([tenantId, billNumber])
+  @@map("bill")
+}
+
+model BillItem {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  billId    String @db.Uuid
+  catalogId String @db.Uuid
+  name      String // Snapshot of catalog name at time of billing
+  quantity  Int    @default(1)
+  unitPrice Int // Snapshot of catalog price at time of billing (minor units)
+  total     Int // quantity * unitPrice
+
+  bill    Bill           @relation(fields: [billId], references: [id], onDelete: Cascade)
+  catalog ServiceCatalog @relation(fields: [catalogId], references: [id])
+
+  @@map("bill_item")
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  BANK_TRANSFER
+  INSURANCE
+}
+
+model Payment {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @db.Uuid
+  billId        String        @db.Uuid
+  amount        Int // Minor units
+  method        PaymentMethod
+  transactionId String? // Ref number for card/UPI
+  collectedById String?       @db.Uuid // Which staff member collected it
+  notes         String?
+  createdAt     DateTime      @default(now())
+
+  bill        Bill  @relation(fields: [billId], references: [id], onDelete: Cascade)
+  collectedBy User? @relation(fields: [collectedById], references: [id])
+
+  @@map("payment")
+}
+
+// ────────────────────────────── AUDIT (append-only) ──────────────────────────────
+// Immutability is enforced at the DB level in sql/rls.sql (no UPDATE/DELETE grants + trigger).
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  actorId   String?  @db.Uuid // user who acted; null for system
+  action    String // patient.create | bill.refund | ...
+  entity    String // table name
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("audit_log")
+}

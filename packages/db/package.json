@@ -1,0 +1,22 @@
+{
+  "name": "@hms/db",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "migrate": "prisma migrate dev --name init",
+    "rls": "psql \"$ADMIN_URL\" -f sql/rls.sql",
+    "seed": "prisma db seed",
+    "proof": "node test/tenant-isolation.proof.mjs",
+    "studio": "prisma studio"
+  },
+  "prisma": { "seed": "ts-node prisma/seed.ts" },
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "prisma": "^5.22.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.3"
+  }
+}

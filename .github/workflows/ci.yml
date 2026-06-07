@@ -1,0 +1,37 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  db-isolation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: corepack enable && pnpm install --frozen-lockfile
+      # P0 security gate: tenant isolation must pass or the build fails.
+      - name: Tenant isolation proof
+        working-directory: packages/db
+        env:
+          ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          APP_URL: postgresql://hms_app:app_pw@localhost:5432/postgres
+        run: node test/tenant-isolation.proof.mjs
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm -r test        # vitest/jest unit tests across packages
+      - run: pnpm -r lint

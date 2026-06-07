@@ -1,0 +1,13 @@
+{
+  "name": "hms",
+  "private": true,
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "services:up": "docker compose up -d",
+    "services:down": "docker compose down",
+    "db:setup": "pnpm --filter @hms/db migrate && pnpm --filter @hms/db rls && pnpm --filter @hms/db seed",
+    "dev:api": "pnpm --filter api dev",
+    "dev:web": "pnpm --filter web dev",
+    "dev": "pnpm --parallel --filter api --filter web run dev"
+  }
+}
